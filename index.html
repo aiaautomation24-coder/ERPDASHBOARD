@@ -298,6 +298,7 @@ tr.clickable-row{cursor:pointer} tr.clickable-row:hover td{background:#e8f0fb!im
   <div class="tab active" onclick="showTab('overview',this)">Overview</div>
   <div class="tab" onclick="showTab('floor',this)">Floor Jobs</div>
   <div class="tab" onclick="showTab('missing',this)">Missing List</div>
+  <div class="tab" onclick="showTab('missjobs',this)">📑 Missing Jobs Detail</div>
   <div class="tab" onclick="showTab('customers',this)">Customers</div>
   <div class="tab" onclick="showTab('aging',this)">⏳ Aging Report</div>
   <div class="tab" onclick="showTab('timeline',this)">📈 Job Timeline</div>
@@ -450,8 +451,27 @@ tr.clickable-row{cursor:pointer} tr.clickable-row:hover td{background:#e8f0fb!im
     <div class="sec-head"><h2>Missing List — By Customer (All Processes)</h2><span id="miss-cust-label">—</span></div>
     <div class="search-box"><input type="text" id="miss-search" placeholder="Search customer..." oninput="filterMissingCust()"></div>
     <div class="table-wrap" style="overflow-x:auto"><table>
-      <thead><tr><th>#</th><th>Customer Name</th><th class="num">Pending Qty</th><th class="num">Tot. Cut SH</th><th class="num">Total Jobs</th><th class="num">Not Started</th><th class="num">PRINTING</th><th class="num">COATING</th><th class="num">PASTING</th><th class="num">PUNCHING</th><th class="num">STRIPPING</th></tr></thead>
+      <thead><tr><th>#</th><th>Customer Name</th><th class="num">Pending Qty</th><th class="num">Tot. Cut SH</th><th class="num">Total Jobs</th><th class="num">Not Started</th><th class="num">PRINTING</th><th class="num">LAMINATION</th><th class="num">PUNCHING</th><th class="num">PASTING</th></tr></thead>
       <tbody id="missing-cust-table"><tr><td colspan="14" style="text-align:center;color:var(--text2);padding:20px">—</td></tr></tbody>
+    </table></div>
+  </div>
+</div>
+
+<!-- MISSING JOBS DETAIL (Customer-wise) -->
+<div id="tab-missjobs" class="panel">
+  <div class="sec">
+    <div class="sec-head"><h2>📑 Missing Jobs — Customer Wise Detail</h2><span id="mj-info">—</span></div>
+    <div style="padding:10px 15px;border-bottom:1px solid var(--border);background:var(--surface2);display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+      <label style="font-size:11px;font-weight:700;color:var(--text2)">Customer:</label>
+      <select id="mj-cust-select" onchange="renderMissingJobsTable()" style="padding:5px 10px;border:1px solid var(--border);border-radius:var(--radius);font-size:12px;min-width:260px">
+        <option value="ALL">— All Customers —</option>
+      </select>
+      <input type="text" id="mj-search" placeholder="Search DocId / Job Name / PONO..." oninput="renderMissingJobsTable()" style="padding:5px 10px;border:1px solid var(--border);border-radius:var(--radius);font-size:12px;min-width:220px">
+      <button onclick="downloadMissingJobsExcel()" style="margin-left:auto;background:#a02020;color:#fff;border:none;border-radius:var(--radius);padding:6px 14px;font-size:12px;font-weight:700;cursor:pointer">⬇️ Download Excel</button>
+    </div>
+    <div class="table-wrap"><table>
+      <thead id="mj-thead"></thead>
+      <tbody id="mj-table"><tr><td colspan="17" style="text-align:center;color:var(--text2);padding:20px">Upload AIA Track Record to load data</td></tr></tbody>
     </table></div>
   </div>
 </div>
@@ -811,7 +831,7 @@ function resetDState(){
   D.startDate=new Date('2026-01-01'); D.endDate=new Date();
   D.totalJobs=0;D.dd=0;D.ns=0;D.cancel=0;D.ph=0;D.screen=0;D.pasting=0;
   D.monthly=[];D.customers=[];D.missingCust=[];D.missingByProcess=[];
-  D.floorJobs=[];D.foldJobs=[];D.agingRows=[];
+  D.floorJobs=[];D.foldJobs=[];D.agingRows=[];D.missingJobRows=[];
   D.schedPrinting={};D.schedPunching={};D.schedPasting={};D.schedFolding={};
   D._rawRows=[];D._keys={};D._filterFrom=null;D._filterTo=null;D._quickLabel='Full Range';
   D.missedEntries=[];
@@ -824,7 +844,7 @@ function clearAllPanels(){
     var el=document.getElementById(id);if(el)el.textContent='—';
   });
   ['monthly-table','status-table','floor-table','fold-table','missing-process-table',
-   'missing-cust-table','cust-table','aging-table'].forEach(function(id){
+   'missing-cust-table','cust-table','aging-table','mj-table'].forEach(function(id){
     var el=document.getElementById(id);
     if(el)el.innerHTML='<tr><td colspan="20" style="text-align:center;color:var(--text2);padding:20px">Upload '+COMPANY+' Track Record to load data</td></tr>';
   });
@@ -843,6 +863,7 @@ var D = {
   customers: [],
   missingCust: [],
   missingByProcess: [],
+  missingJobRows: [],
   floorJobs: [],
   foldJobs: [],
   agingRows: [],
@@ -980,6 +1001,7 @@ function showTab(id, el){
   if(id==='missreport') renderMissReport();
   if(id==='overdue' && D.loaded) renderOverdueTab();
   if(id==='impact' && D.loaded) renderImpactAnalysis();
+  if(id==='missjobs') renderMissingJobsTab();
 }
 
 // ---- LOADING SPINNER ----
@@ -1395,6 +1417,7 @@ function computeFromRowsGP(rows, k, fromD, toD){
     return{name:c.name,jobs:Object.keys(c.jcnos).length,nsJobs:Object.keys(c.nsJcnos).length,pqty:c.pqty,cutsh:c.cutsh,proc:procCounts};
   }).sort(function(a,b){return b.jobs-a.jobs;});
   D.missProcesses=missProcesses;
+  D.missingJobRows=[]; // Missing Jobs Detail tab — AIA only
 
   var mpMap={};
   missRows.forEach(function(r){
@@ -1601,7 +1624,10 @@ function processTrackRecord(data){
   }
   data = data.map(function(r){
     var nr = Object.assign({}, r);
-    if(nr[statusKey] !== undefined) nr[statusKey] = normalizeStatus(nr[statusKey]);
+    if(nr[statusKey] !== undefined){
+      nr._rawStatus = String(nr[statusKey]).trim();   // original status (e.g. "Printing (R)") — Missing List sathi
+      nr[statusKey] = normalizeStatus(nr[statusKey]);
+    }
     return nr;
   });
   // ===================== END STATUS NORMALIZATION =====================
@@ -1745,16 +1771,20 @@ function computeFromRows(rows, k, fromD, toD){
     };
   }).sort(function(a,b){ return b.days - a.days; });
 
-  // Missing list — filter by Commit Date using same fromD/toD as main filter
-  var allowedMiss = ['Job Not Started','PRINTING','COATING','PASTING','PUNCHING','STRIPPING','LAMINATION','VDP'];
+  // ===================== MISSING LIST =====================
+  // फक्त हे 5 raw status include: Printing (R), Lamination(R), Punching(R), Pasting (R), Job Not Started
+  // (space / capital-small फरक चालतो). Commit Date main filter प्रमाणेच.
+  var allowedMiss = ['Job Not Started','PRINTING','LAMINATION','PUNCHING','PASTING'];
+  var MISS_RAW_OK = {'printing(r)':1,'lamination(r)':1,'punching(r)':1,'pasting(r)':1,'jobnotstarted':1};
   var missRows = D._rawRows.filter(function(r){
-    if(allowedMiss.indexOf(r[statusKey]) < 0) return false;
+    var rawSt = String(r._rawStatus||'').toLowerCase().replace(/\s+/g,'');
+    if(!MISS_RAW_OK[rawSt]) return false;
     var rd = new Date(r[revCommitKey]);
     if(isNaN(rd)) return false;
     return rd >= fromD && rd <= toD;
   });
 
-  var missProcesses = ['PRINTING','COATING','PASTING','PUNCHING','STRIPPING','LAMINATION','VDP'];
+  var missProcesses = ['PRINTING','LAMINATION','PUNCHING','PASTING'];
   var missMap={};
   missRows.forEach(function(r){
     var c=String(r[custKey]).trim(); var jc=r[jcnoKey];
@@ -1783,6 +1813,15 @@ function computeFromRows(rows, k, fromD, toD){
     };
   }).sort(function(a,b){return b.jobs-a.jobs;});
   D.missProcesses = missProcesses;
+
+  // Missing Jobs Detail tab साठी — DocId वाइज unique rows
+  var mjSeen = {};
+  D.missingJobRows = [];
+  missRows.forEach(function(r){
+    var jc = String(r[jcnoKey]).trim();
+    if(mjSeen[jc]) return; mjSeen[jc] = 1;
+    D.missingJobRows.push(r);
+  });
 
   // Missing by process/status
   var mpMap={};
@@ -1920,6 +1959,9 @@ function renderAll(){
 
   // Missing list
   renderMissingTables();
+
+  // Missing Jobs Detail (customer-wise)
+  renderMissingJobsTab();
 
   // Customers
   renderCustTable(D.customers);
@@ -2134,7 +2176,7 @@ function renderMissingTables(){
   var mp=''; var tp=0,tc2=0,tj2=0;
   var procBgs = COMPANY==='GP'
     ? {'Job Not Started':'#fdf0d8','Printing(R)':'#eeebfa','Folding(R)':'#e0f5f5'}
-    : {'Job Not Started':'#fdf0d8','PRINTING':'#eeebfa','COATING':'#ddeefa','PASTING':'#fde9d9','PUNCHING':'#e0f5f5','STRIPPING':'#e8f5e8'};
+    : {'Job Not Started':'#fdf0d8','PRINTING':'#eeebfa','LAMINATION':'#fff4e0','PASTING':'#fde9d9','PUNCHING':'#e0f5f5'};
   var totMiss=D.missingByProcess.reduce(function(a,x){return a+x.jobs;},0);
   D.missingByProcess.forEach(function(x,i){
     var bg=procBgs[x.status]||(i%2===0?'#ebf4fb':'#fff');
@@ -2166,7 +2208,7 @@ function renderMissingTables(){
 function renderMissingCustTable(data){
   var procs = COMPANY==='GP'
     ? ['Printing(R)','Folding(R)']
-    : ['PRINTING','COATING','PASTING','PUNCHING','STRIPPING'];
+    : ['PRINTING','LAMINATION','PUNCHING','PASTING'];
 
   // Update thead dynamically
   var thead = document.querySelector('#missing-cust-table')
@@ -2225,6 +2267,7 @@ function renderCustTable(data){
 // Filters
 function filterCust(){ _filterCustDebounced(); }
 function filterMissingCust(){ _filterMissDebounced(); }
+function filterAgingTable(){ _filterAgingDebounced(); }
 
 // ===================== DOWNLOAD EXCEL =====================
 function downloadExcel(){
@@ -2235,7 +2278,7 @@ function downloadExcel(){
 
   var PROC_FG = {PRINTING:'FF5C3FA0',COATING:'FF16537E',PASTING:'FFB5541A',PUNCHING:'FF0D7377',STRIPPING:'FF2A6E2A'};
   var PROC_BG = {PRINTING:'FFEEEBFA',COATING:'FFDDEEFA',PASTING:'FFFDE9D9',PUNCHING:'FFE0F5F5',STRIPPING:'FFE8F5E8'};
-  var MISS_BG = {'Job Not Started':'FFFDF0D8',PRINTING:'FFEEEBFA',COATING:'FFDDEEFA',PASTING:'FFFDE9D9',PUNCHING:'FFE0F5F5',STRIPPING:'FFE8F5E8'};
+  var MISS_BG = {'Job Not Started':'FFFDF0D8',PRINTING:'FFEEEBFA',LAMINATION:'FFFFF4E0',COATING:'FFDDEEFA',PASTING:'FFFDE9D9',PUNCHING:'FFE0F5F5',STRIPPING:'FFE8F5E8'};
   var C = {
     mainTitle:'FF1A1A2E', t1:'FF0F3460', t2:'FF16537E', t3:'FF8B1A1A',
     white:'FFFFFFFF', ltBlue:'FFEBF4FB', ltGrn:'FFF0F7F0',
@@ -2295,7 +2338,7 @@ function downloadExcel(){
 
   var topSectionRows = Math.max(leftHeight, rightHeight) + 1; // +1 gap
 
-  var custProcs = ['PRINTING','COATING','PASTING','PUNCHING','STRIPPING'];
+  var custProcs = ['PRINTING','LAMINATION','PUNCHING','PASTING'];
   var custHdr = ['#','Customer Name','Pending Qty','Tot. Cut SH','Total Jobs','Not Started'].concat(custProcs);
   // Customer section: title(1) + hdr(1) + data + grandtotal(1)
   var custSectionRows = 2 + D.missingCust.length + 1;
@@ -2534,17 +2577,7 @@ function downloadExcel(){
   ws['!rows'][CUST_START]={hpt:22};
   ws['!rows'][CUST_START+1]={hpt:18};
 
-  // ---- Multiple named tables (autofilter per table) ----
-  // Excel only supports ONE !autofilter per sheet, so we use Named Tables (ws['!tables'])
-  // SheetJS supports !tables for xlsx-js-style
-  // Floor Jobs header row B+1 (0-indexed), cols 0-4
-  // Fold header row B+1 (0-indexed), cols 6-9
-  // Missing Process header row r3+1, cols 6-10
-  // Customer header row CUST_START+1, cols 0 to custHdr.length-1
-
   function colLetter(n){ var s=''; n++; while(n>0){s=String.fromCharCode(64+(n%26||26))+s; n=Math.floor((n-1)/26);} return s; }
-
-
 
   // Excel supports only one autofilter per sheet.
   // Apply it to the Customer Summary table (most useful for filtering).
@@ -2701,6 +2734,13 @@ function downloadExcel(){
     wsAging['!autofilter']={ref:'A3:M'+(agGrid.length)};
     XLSX.utils.book_append_sheet(wb,wsAging,'Aging Report');
   })();
+
+  // ================================================================
+  // SHEET 4 — MISSING JOBS (Customer-wise detail)
+  // ================================================================
+  if(COMPANY==='AIA' && D.missingJobRows && D.missingJobRows.length){
+    XLSX.utils.book_append_sheet(wb, buildMissingJobsSheet('ALL'), 'Missing Jobs');
+  }
 
   var fromStr=fmtDDMMYYYY(xlFrom).replace(/\//g,'-');
   var toStr=fmtDDMMYYYY(xlTo).replace(/\//g,'-');
@@ -2873,7 +2913,7 @@ function openDrillModal(custName){
   if(missC && missC.proc){
     body+='<div style="font-size:11px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.05em;margin-bottom:8px">Missing by Process</div>';
     body+='<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">';
-    var procs=['PRINTING','COATING','PASTING','PUNCHING','STRIPPING'];
+    var procs=D.missProcesses||['PRINTING','LAMINATION','PUNCHING','PASTING'];
     procs.forEach(function(p){
       var v=(missC.proc&&missC.proc[p])||0;
       if(v>0) body+='<span class="badge b-floor" style="font-size:11px;padding:3px 10px">'+p+': '+v+'</span>';
@@ -4306,6 +4346,213 @@ function downloadImpactExcel(){
 
   XLSX.utils.book_append_sheet(wb,ws,'Impact Analysis');
   XLSX.writeFile(wb,'AIA_Impact_Analysis_'+fmtDDMMYYYY(today).replace(/\//g,'-')+'.xlsx');
+}
+
+// ===================== MISSING JOBS DETAIL (Customer-wise) =====================
+// Track Record madhle fakt he 16 columns dakhvayche
+var MJ_COLS = [
+  {label:'DocId',             keys:['docid','jcno']},
+  {label:'Doc Date',          keys:['docdate'], date:true},
+  {label:'SAP CodeNo',        keys:['sapcodeno','sapcode','clientcode']},
+  {label:'MIS Code',          keys:['miscode','miscodeno']},
+  {label:'JobName',           keys:['jobname']},
+  {label:'Client Name',       keys:['clientname','customername']},
+  {label:'Job Qty',           keys:['jobqty'], num:true},
+  {label:'PONO',              keys:['pono']},
+  {label:'PO Date',           keys:['podate'], date:true},
+  {label:'Tot. Cut SH',       keys:['totcutsh','totalcutsh'], num:true},
+  {label:'Delivery Schedule', keys:['deliveryschedule','reqdelschedule']},
+  {label:'Commit Date',       keys:['commitdate','commiteddate','committeddate'], date:true},
+  {label:'Pending Qty',       keys:['pendingqty'], num:true},
+  {label:'Plan Machine',      keys:['planmachine']},
+  {label:'Job_Status',        keys:['jobstatus'], rawStatus:true},
+  {label:'NextProcess',       keys:['nextprocess']}
+];
+var MJ_NUM_IDX = MJ_COLS.map(function(c,i){return c.num?i:-1;}).filter(function(i){return i>=0;});
+
+function mjNorm(s){ return String(s||'').toLowerCase().replace(/[\s_.\-]+/g,''); }
+function mjEsc(s){ return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+// Track Record header → column key (Doc\nDate, Tot. Cut\n SH वगैरे सगळं चालतं)
+function mjKeyMap(){
+  var map = {};
+  if(!D._rawRows || !D._rawRows.length) return map;
+  var keys = Object.keys(D._rawRows[0]).filter(function(k){ return k!=='_rawStatus'; });
+  MJ_COLS.forEach(function(c){
+    var k = keys.find(function(x){ return c.keys.indexOf(mjNorm(x))>=0; });
+    if(!k) k = keys.find(function(x){ var n=mjNorm(x); return c.keys.some(function(t){ return n.indexOf(t)===0; }); });
+    map[c.label] = k || '';
+  });
+  return map;
+}
+
+function mjVal(r, c, km){
+  var key = km[c.label];
+  if(c.rawStatus) return r._rawStatus || (key ? String(r[key]||'') : '');
+  if(!key) return '';
+  var v = r[key];
+  if(v===''||v===null||v===undefined) return '';
+  if(v instanceof Date) return isNaN(v) ? '' : fmtDDMMYYYY(v);
+  if(c.date){
+    var d = typeof v==='number' ? new Date(Math.round((v-25569)*86400000)) : new Date(v);
+    return isNaN(d) ? String(v) : fmtDDMMYYYY(d);
+  }
+  if(c.num){ var n=parseFloat(v); return isNaN(n) ? String(v) : Math.round(n); }
+  return String(v).trim();
+}
+
+function mjGroups(custFilter, q){
+  var km = mjKeyMap(), ck = D._keys.custKey, rk = D._keys.revCommitKey, map = {};
+  (D.missingJobRows||[]).forEach(function(r){
+    var cn = String(r[ck]||'').trim() || 'Unknown';
+    if(custFilter && custFilter!=='ALL' && cn!==custFilter) return;
+    var vals = MJ_COLS.map(function(c){ return mjVal(r,c,km); });
+    if(q && vals.join(' ').toLowerCase().indexOf(q)<0) return;
+    if(!map[cn]) map[cn] = {name:cn, rows:[]};
+    map[cn].rows.push({vals:vals, commit:new Date(r[rk])});
+  });
+  var arr = Object.values(map).sort(function(a,b){ return a.name.localeCompare(b.name); });
+  arr.forEach(function(g){ g.rows.sort(function(a,b){ return (a.commit||0)-(b.commit||0); }); });
+  return arr;
+}
+
+function mjTotals(rows){
+  var t = {}; MJ_NUM_IDX.forEach(function(i){ t[i]=0; });
+  rows.forEach(function(r){ MJ_NUM_IDX.forEach(function(i){ var n=parseFloat(r.vals[i]); if(!isNaN(n)) t[i]+=n; }); });
+  return t;
+}
+
+// Dropdown भरतो (customer नाव + job count)
+function renderMissingJobsTab(){
+  var sel = document.getElementById('mj-cust-select'); if(!sel) return;
+  var rows = D.missingJobRows || [], ck = (D._keys||{}).custKey, cnt = {};
+  rows.forEach(function(r){ var cn=String(r[ck]||'').trim()||'Unknown'; cnt[cn]=(cnt[cn]||0)+1; });
+  var names = Object.keys(cnt).sort(function(a,b){ return a.localeCompare(b); });
+  var prev = sel.value;
+  sel.innerHTML = '<option value="ALL">— All Customers ('+rows.length+' jobs) —</option>'
+    + names.map(function(n){ return '<option value="'+mjEsc(n)+'">'+mjEsc(n)+' ('+cnt[n]+')</option>'; }).join('');
+  sel.value = (prev && cnt[prev]) ? prev : 'ALL';
+  renderMissingJobsTable();
+}
+
+function renderMissingJobsTable(){
+  var th = document.getElementById('mj-thead'), tb = document.getElementById('mj-table'), info = document.getElementById('mj-info');
+  if(!th || !tb) return;
+  var NC = MJ_COLS.length + 1;
+  th.innerHTML = '<tr><th>#</th>' + MJ_COLS.map(function(c){ return '<th'+(c.num?' class="num"':'')+'>'+c.label+'</th>'; }).join('') + '</tr>';
+  if(!D.loaded || COMPANY!=='AIA'){
+    tb.innerHTML = '<tr><td colspan="'+NC+'" style="text-align:center;color:var(--text2);padding:20px">'+(COMPANY==='GP'?'हा tab सध्या फक्त AIA साठी आहे':'Upload AIA Track Record to load data')+'</td></tr>';
+    info.textContent = '—'; return;
+  }
+  var cf = document.getElementById('mj-cust-select').value || 'ALL';
+  var q = (document.getElementById('mj-search').value||'').toLowerCase().trim();
+  var groups = mjGroups(cf, q);
+  if(!groups.length){
+    tb.innerHTML = '<tr><td colspan="'+NC+'" style="text-align:center;color:var(--text2);padding:30px">कोणताही missing job नाही</td></tr>';
+    info.textContent = '0 jobs'; return;
+  }
+  var html = '', n = 0, all = [];
+  function totalRow(label, rows){
+    var t = mjTotals(rows);
+    return '<tr class="total-row"><td></td>' + MJ_COLS.map(function(c,ci){
+      if(c.label==='JobName') return '<td style="white-space:nowrap">'+label+'</td>';
+      if(c.num) return '<td class="num">'+fmt(t[ci])+'</td>';
+      return '<td></td>';
+    }).join('') + '</tr>';
+  }
+  groups.forEach(function(g){
+    html += '<tr><td colspan="'+NC+'" style="background:#1a1a2e;color:#fff;font-weight:700;padding:7px 11px">👤 '+mjEsc(g.name)
+          + '<span style="color:#ffd54f;font-weight:600;margin-left:10px">'+g.rows.length+' jobs</span></td></tr>';
+    g.rows.forEach(function(r,i){
+      n++; all.push(r);
+      var bg = i%2===0 ? '#fff' : '#f7f9fc';
+      html += '<tr style="background:'+bg+'"><td>'+n+'</td>' + r.vals.map(function(v,ci){
+        var c = MJ_COLS[ci];
+        if(c.label==='DocId') return '<td style="font-weight:700;color:#1a5fa8;white-space:nowrap">'+mjEsc(v)+'</td>';
+        if(c.rawStatus)       return '<td style="white-space:nowrap"><span class="badge b-ns">'+mjEsc(v)+'</span></td>';
+        if(c.label==='JobName') return '<td style="max-width:220px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="'+mjEsc(v)+'">'+mjEsc(v)+'</td>';
+        if(c.num) return '<td class="num">'+(v===''?'':fmt(v))+'</td>';
+        return '<td style="white-space:nowrap">'+mjEsc(v)+'</td>';
+      }).join('') + '</tr>';
+    });
+    html += totalRow('Subtotal — '+g.rows.length+' jobs', g.rows);
+  });
+  if(groups.length > 1) html += totalRow('GRAND TOTAL — '+all.length+' jobs', all);
+  tb.innerHTML = html;
+  info.textContent = all.length+' jobs · '+groups.length+' customers';
+}
+
+// Excel sheet — Client Name column वर filter dropdown असतो
+function buildMissingJobsSheet(custFilter){
+  var groups = mjGroups(custFilter, '');
+  var hdr = ['#'].concat(MJ_COLS.map(function(c){ return c.label; }));
+  var NC = hdr.length;
+  var BR = {top:{style:'thin',color:{rgb:'FFCCCCCC'}},bottom:{style:'thin',color:{rgb:'FFCCCCCC'}},left:{style:'thin',color:{rgb:'FFCCCCCC'}},right:{style:'thin',color:{rgb:'FFCCCCCC'}}};
+  function st(fg,bg,bold,h,nf,sz){
+    var s = {font:{name:'Arial',sz:sz||9,bold:!!bold,color:{rgb:fg}},fill:{patternType:'solid',fgColor:{rgb:bg}},alignment:{horizontal:h||'left',vertical:'center'},border:BR};
+    if(nf) s.numFmt = nf; return s;
+  }
+  var grid = [], sg = [];
+  function add(c,s){ grid.push(c); sg.push(s); }
+  function totStyles(bg,fg){ return hdr.map(function(_,i){ var c=MJ_COLS[i-1]; return st(fg,bg,true,(c&&c.num)?'right':'left',(c&&c.num)?'#,##0':null); }); }
+
+  var fr = D._filterFrom || new Date(2026,0,1), to = D._filterTo || new Date();
+  var total = groups.reduce(function(a,g){ return a+g.rows.length; },0);
+  add(['MISSING JOBS — CUSTOMER WISE  |  '+(custFilter==='ALL'?'All Customers':custFilter)+'  |  Commit Date: '+fmtDDMMYYYY(fr)+' to '+fmtDDMMYYYY(to)+'  |  Total: '+total+' jobs'].concat(new Array(NC-1).fill('')),
+      new Array(NC).fill(st('FFFFFFFF','FF8B1A1A',true,'left',null,12)));
+  add(hdr, hdr.map(function(){ return st('FFFFFFFF','FF1A1A2E',true,'center'); }));
+
+  var n = 0, all = [], bands = ['FFFFFFFF','FFF3F7FC'];
+  groups.forEach(function(g,gi){
+    var bg = bands[gi%2];
+    g.rows.forEach(function(r){
+      n++; all.push(r);
+      add([n].concat(r.vals), [st('FF888888',bg,false,'center')].concat(MJ_COLS.map(function(c){
+        if(c.label==='DocId') return st('FF1A5FA8',bg,true,'left');
+        if(c.rawStatus)       return st('FF8A5200',bg,true,'center');
+        if(c.num)             return st('FF1A1A2E',bg,false,'right','#,##0');
+        if(c.date)            return st('FF1A1A2E',bg,false,'center');
+        return st('FF1A1A2E',bg,false,'left');
+      })));
+    });
+    var t = mjTotals(g.rows);
+    add([''].concat(MJ_COLS.map(function(c,ci){
+      if(c.label==='Client Name') return g.name;
+      if(c.label==='JobName') return 'SUBTOTAL ('+g.rows.length+' jobs)';
+      return c.num ? Math.round(t[ci]) : '';
+    })), totStyles('FFD6E4F0','FF0F3460'));
+  });
+  var gt = mjTotals(all);
+  add([''].concat(MJ_COLS.map(function(c,ci){
+    if(c.label==='Client Name') return 'GRAND TOTAL';
+    if(c.label==='JobName') return all.length+' jobs';
+    return c.num ? Math.round(gt[ci]) : '';
+  })), totStyles('FFF5C0C0','FF8B1A1A'));
+
+  var ws = XLSX.utils.aoa_to_sheet(grid);
+  for(var ri=0; ri<sg.length; ri++){
+    for(var ci=0; ci<sg[ri].length; ci++){
+      if(!sg[ri][ci]) continue;
+      var a = XLSX.utils.encode_cell({r:ri,c:ci});
+      if(!ws[a]) ws[a] = {t:'z',v:''};
+      ws[a].s = sg[ri][ci];
+    }
+  }
+  ws['!merges'] = [{s:{r:0,c:0},e:{r:0,c:NC-1}}];
+  ws['!cols'] = [{wch:5},{wch:14},{wch:12},{wch:13},{wch:12},{wch:38},{wch:28},{wch:11},{wch:16},{wch:12},{wch:12},{wch:18},{wch:13},{wch:12},{wch:14},{wch:16},{wch:16}];
+  ws['!rows'] = [{hpt:26},{hpt:20}];
+  ws['!autofilter'] = {ref:'A2:'+XLSX.utils.encode_col(NC-1)+grid.length};
+  ws['!freeze'] = {xSplit:0, ySplit:2};
+  return ws;
+}
+
+function downloadMissingJobsExcel(){
+  if(!D.loaded || !D.missingJobRows || !D.missingJobRows.length){ alert('Missing jobs data नाही! आधी Track Record upload करा.'); return; }
+  var cf = document.getElementById('mj-cust-select').value || 'ALL';
+  var wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, buildMissingJobsSheet(cf), 'Missing Jobs');
+  var suffix = cf==='ALL' ? 'All' : cf.replace(/[^a-zA-Z0-9]/g,'_').substring(0,25);
+  XLSX.writeFile(wb, 'AIA_Missing_Jobs_'+suffix+'_'+fmtDDMMYYYY(new Date()).replace(/\//g,'-')+'.xlsx');
 }
 
 // Init
